@@ -93,9 +93,17 @@ def normalize_input_data(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def run_triage_pipeline(input_path: str, output_dir: str, target_cpa: float = None, enable_clustering: bool = True) -> Dict[str, Any]:
+def run_triage_pipeline(
+    input_path: str,
+    output_dir: str,
+    target_cpa: float = None,
+    enable_clustering: bool = True,
+    preferred_model: str = "Auto Best",
+    apply_policy_guardrail: bool = True,
+    force_retrain: bool = False,
+) -> Dict[str, Any]:
     print(f"\n" + "="*70)
-    print("   TRIAGEIQ: EVIDENCE-FIRST SEARCH INTELLIGENCE PIPELINE")
+    print("   TRIAGEIQ: ML-POWERED SEARCH INTELLIGENCE PIPELINE")
     print("="*70)
     print(f"[*] Input File        : {input_path}")
     print(f"[*] Output Directory  : {output_dir}")
@@ -130,38 +138,41 @@ def run_triage_pipeline(input_path: str, output_dir: str, target_cpa: float = No
         camp_cpa = round(row["cost"] / max(1.0, row["conversions"]), 2)
         campaign_target_cpas[camp_name] = camp_cpa
 
-    records = clean_df.to_dict(orient="records")
+    print("[*] Initializing 4-Stage ML Pipeline (NLP Intent, Latent CVR, IsolationForest, Classifier Ensemble)...")
+    engine = TriageEngine(
+        target_cpa=effective_target_cpa,
+        campaign_target_cpas=campaign_target_cpas,
+        preferred_model=preferred_model,
+        apply_policy_guardrail=apply_policy_guardrail,
+    )
+    
+    print("[*] Executing ML scoring, calibration & feature attribution...")
+    res_df = engine.evaluate_dataframe(clean_df, force_retrain=force_retrain)
+    results = res_df.to_dict(orient="records")
 
     cluster_summary = None
     if enable_clustering:
-        print("[*] Running intent clustering to group near-duplicate queries...")
-        clusters, records = cluster_search_queries(records)
+        print("[*] Running TF-IDF & intent clustering across evaluated queries...")
+        clusters, results = cluster_search_queries(results)
+        res_df = pd.DataFrame(results)
         cluster_summary = {
             "total_clusters": len(clusters),
             "multi_variant_clusters": sum(1 for c in clusters if c["variant_count"] > 1)
         }
         print(f"    Identified {len(clusters):,} intent clusters ({cluster_summary['multi_variant_clusters']:,} multi-variant).")
-
-    print("[*] Initializing statistical evidence engine (Wilson CI + Empirical Bayes)...")
-    engine = TriageEngine(target_cpa=effective_target_cpa, campaign_target_cpas=campaign_target_cpas)
-    
-    print("[*] Triaging terms against statistical uncertainty thresholds...")
-    results: List[Dict[str, Any]] = []
-    for r in records:
-        eval_res = engine.evaluate_query(r)
-        # Preserve cluster traceability
-        if "cluster_id" in r:
-            eval_res["cluster_id"] = r["cluster_id"]
-            eval_res["cluster_canonical_query"] = r.get("cluster_canonical_query", "")
-            eval_res["cluster_size"] = r.get("cluster_size", 1)
-        results.append(eval_res)
         
     t_eval = time.time() - t0
-    print(f"    Evaluated {len(results):,} terms in {t_eval:.2f}s ({len(results)/t_eval:,.0f} terms/sec).")
+    print(f"    Evaluated {len(results):,} terms in {t_eval:.2f}s ({len(results)/max(1e-3, t_eval):,.0f} terms/sec).")
+
+    diag = engine.ml_diagnostics or {}
+    if diag.get("benchmark_results"):
+        print(f"[*] Active ML Model   : {diag.get('active_model_name')} (Train Split: {diag.get('split_summary', {}).get('train_rows', 'N/A')}, Test Split: {diag.get('split_summary', {}).get('test_rows', 'N/A')})")
+        for bm in diag["benchmark_results"]:
+            flag = " [SELECTED]" if bm.get("is_selected") else ""
+            print(f"    - {bm['model_name']:22s} | Acc={bm['accuracy']:.2%} | MacroF1={bm['macro_f1']:.4f} | ROC-AUC={bm['roc_auc_ovr']:.4f}{flag}")
 
     print("[*] Generating Google Ads Editor export files...")
     adv_profile = AdvertiserProfile()
-    res_df = pd.DataFrame(results)
     neg_sugs = generate_context_aware_negative_suggestions(res_df, adv_profile, target_cpa=effective_target_cpa)
     exported_files = export_triage_results(results, output_dir, negative_suggestions=neg_sugs)
     
@@ -203,14 +214,18 @@ def run_triage_pipeline(input_path: str, output_dir: str, target_cpa: float = No
         "needs_review_count": needs_review_count,
         "exported_files": exported_files,
         "cluster_summary": cluster_summary,
+        "ml_diagnostics": diag,
         "total_rows": len(results)
     }
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="TriageIQ Search Term Triage Engine")
+    parser = argparse.ArgumentParser(description="TriageIQ ML-Powered Search Term Triage Engine")
     parser.add_argument("--input", "-i", type=str, default="data/search_terms_25k.csv", help="Path to input CSV file")
     parser.add_argument("--output-dir", "-o", type=str, default="output", help="Directory for exported results")
     parser.add_argument("--target-cpa", type=float, default=None, help="Target CPA threshold (auto-derived if omitted)")
+    parser.add_argument("--model", type=str, default="Auto Best", help="ML Model choice (Auto Best, HistGradientBoosting, RandomForest, LogisticRegression, MLPNeuralNet)")
+    parser.add_argument("--pure-ml", action="store_true", help="Disable deterministic policy guardrails (raw ML predictions)")
+    parser.add_argument("--retrain", action="store_true", help="Force fresh ML model training benchmark")
     parser.add_argument("--no-cluster", action="store_true", help="Disable intent clustering")
     
     args = parser.parse_args()
@@ -218,5 +233,8 @@ if __name__ == "__main__":
         input_path=args.input,
         output_dir=args.output_dir,
         target_cpa=args.target_cpa,
-        enable_clustering=not args.no_cluster
+        enable_clustering=not args.no_cluster,
+        preferred_model=args.model,
+        apply_policy_guardrail=not args.pure_ml,
+        force_retrain=args.retrain,
     )

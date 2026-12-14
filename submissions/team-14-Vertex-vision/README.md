@@ -1,19 +1,20 @@
-# 🎯 TriageIQ — Evidence-First Search Intelligence (PS-01)
+# 🎯 TriageIQ — ML-Powered Search Intelligence (PS-01)
 
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.35+-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
-[![CI Tests](https://img.shields.io/badge/Unit%20Tests-66%20Passing-brightgreen?logo=github-actions&logoColor=white)](https://github.com/Rohith00755/search-term-triage-engine/actions)
+[![scikit-learn](https://img.shields.io/badge/scikit--learn-4--Stage%20ML-F7931E?logo=scikit-learn&logoColor=white)](https://scikit-learn.org/)
+[![CI Tests](https://img.shields.io/badge/Unit%20Tests-76%20Passing-brightgreen?logo=github-actions&logoColor=white)](https://github.com/Rohith00755/search-term-triage-engine/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Code Style: Clean](https://img.shields.io/badge/Code%20Style-Production%20Grade-blueviolet)](#)
 
-> **Audited, Contract-Compliant Search Term Triage Engine & Executive Intelligence Cockpit**  
-> Built for Google Ads Search Term Reports with **Wilson 95% Confidence Intervals**, **Empirical Bayes Shrinkage**, **Near-Duplicate Intent Clustering**, **Context-Aware Negative Suggestions**, and an **Interactive AI Copilot with 38+ Trained PPC Diagnostic Handlers**.
+> **End-to-End Machine Learning Search Term Triage Engine & Executive Intelligence Cockpit**  
+> Built for Google Ads Search Term Reports with a **4-Stage Machine Learning Pipeline** (**Supervised NLP Intent Classifier**, **Latent Binomial CVR Predictor**, **IsolationForest Anomaly Detector**, and **Benchmarked 4-Family Triage Classifier Ensemble**), paired with **Wilson 95% Confidence Intervals**, **Empirical Bayes Shrinkage**, **Online Active Learning Retraining**, and an **Interactive AI Copilot**.
 
 ---
 
 ## 🏛️ Project Architecture & Decoupled Stacks
 
-The repository is cleanly structured into decoupled, modular stacks (**Frontend**, **Backend**, **Core Engine**, **CLI**, **Tests**, and **Exports**), ensuring maximum code clarity for hackathon judges while preserving the working execution flow and Streamlit Community Cloud deployment without downtime:
+The repository is cleanly structured into decoupled, modular stacks (**Frontend**, **Backend**, **Core ML & Statistical Engine**, **Pretrained Artifacts**, **CLI**, **Tests**, and **Exports**), preserving Streamlit Community Cloud deployment with zero downtime:
 
 ```
 search-term-triage-engine/
@@ -21,33 +22,43 @@ search-term-triage-engine/
 ├── frontend/                    # [FRONTEND STACK] Presentation, Themes & UI Components
 │   ├── __init__.py              # Unified frontend package exports
 │   ├── styles.py                # Enterprise Design System, CSS variables & Dark Plum styling
-│   └── components.py            # Evidence-First UI cards, Wilson CI badges & reviewer actions
+│   ├── components.py            # Evidence-First UI cards with ML probabilities & local drivers
+│   └── ml_studio.py             # ML Model Observatory: Leaderboard, Confusion Matrix, SHAP-style drivers
 │
 ├── backend/                     # [BACKEND STACK] Decoupled Engine Facade & Public Services
 │   ├── __init__.py              # Unified backend entry point & public API contract
-│   ├── rules.py                 # Multi-tiered business rules & threshold matrix
+│   ├── ml.py                    # Exports all 4 ML stages, feature engineering & diagnostics
+│   ├── rules.py                 # Multi-tiered Triage Engine & Policy Safety Guardrails
 │   ├── stats.py                 # Wilson Score intervals & Empirical Bayes shrinkage
-│   ├── copilot.py               # AI PPC Copilot diagnostic brain (38+ intents)
-│   ├── clustering.py            # Near-duplicate search-intent clustering
+│   ├── copilot.py               # AI PPC Copilot diagnostic brain (40+ intents incl. ML Q&A)
+│   ├── clustering.py            # TF-IDF & semantic intent clustering with cohesion scores
 │   ├── negatives.py             # Context-aware negative keyword extraction & scoring
-│   ├── learning.py              # Reviewer Precedent Memory & active learning
+│   ├── learning.py              # Reviewer Precedent Memory & active learning feedback
 │   └── exporter.py              # Google Ads Editor CSV & audit report generator
 │
-├── triage_engine/               # [CORE ALGORITHMIC ENGINE] Pure statistical & business logic
+├── triage_engine/               # [CORE ML & ALGORITHMIC ENGINE]
 │   ├── __init__.py              # Engine package initialization
-│   ├── rules.py                 # Core TriageEngine logic & AdvertiserProfile configuration
+│   ├── ml_features.py           # Strict train-before-fit ColumnTransformer, StandardScaler, OHE & SVD
+│   ├── ml_intent.py             # Model 1: Supervised Word+Char TF-IDF Logistic Intent Classifier
+│   ├── ml_predictors.py         # Model 2 & 3: Latent Binomial CVR Predictor + IsolationForest
+│   ├── ml_triage.py             # Model 4: Multi-Model Suite (LR, RF, HistGB, MLP), CIs & Active Retrain
+│   ├── rules.py                 # Hybrid ML + Contract Safety Guardrail Engine
 │   ├── stats.py                 # Closed-form binomial Wilson bounds & Bayes prior
-│   ├── copilot.py               # 38+ specialized query intents with mathematical grounding
-│   ├── clustering.py            # TF-IDF & character n-gram intent grouping
+│   ├── copilot.py               # Conversational AI Copilot grounded in active telemetry
+│   ├── clustering.py            # Qualifier-safe TF-IDF intent clustering & conflict detection
 │   ├── negatives.py             # N-gram token waste scoring & collision risk detection
-│   ├── learning.py              # Levenshtein distance & precedent correction memory
+│   ├── learning.py              # Contextual precedent memory & 8x weighted active learning
 │   └── exporter.py              # Google Ads Editor CSV formatting
 │
-├── tests/                       # [TEST STACK] 66 automated unit tests (<0.05s execution)
-│   ├── test_architecture.py    # Stack decoupling & backward compatibility verification
-│   ├── test_triage.py           # Core triage engine & Wilson bounds verification
+├── models/                      # [SERIALIZED ARTIFACTS]
+│   └── triageiq_ml_bundle.joblib # Pre-trained 4-stage ML suite for instant startup & scoring
+│
+├── tests/                       # [TEST STACK] 76 automated unit tests
+│   ├── test_architecture.py     # Stack decoupling & backward compatibility verification
+│   ├── test_ml_pipeline.py      # Leakage-free splitting, 4-model benchmarking & active retrain tests
+│   ├── test_triage.py           # Core triage contract, Wilson bounds & small-sample variance traps
 │   ├── test_copilot.py          # AI Copilot audit reasoning & intent verification
-│   ├── test_copilot_30q.py      # Verification of 38+ specialized PPC query handlers
+│   ├── test_copilot_30q.py      # Verification of 38+ specialized PPC diagnostic handlers
 │   └── test_enhancements.py     # Intent clustering, precedents & negative scoping
 │
 ├── data/                        # Benchmark and input search-term reports
@@ -55,7 +66,7 @@ search-term-triage-engine/
 │   └── search_terms_25k.csv              # Synthetic test search-term report
 │
 ├── output/                      # Canonical contract-compliant Google Ads exports
-│   ├── full_triage_audit.csv             # 100% complete audit log with Wilson bounds & rationale
+│   ├── full_triage_audit.csv             # 100% complete audit log with ML scores & rationale
 │   ├── google_ads_promoted_keywords.csv  # 1-Click Exact Match keyword upload for Google Ads Editor
 │   ├── google_ads_negative_keywords.csv  # 1-Click Campaign/Ad Group negative exclusions
 │   ├── human_review_queue.csv            # Quarantined ambiguous & small-sample queries
@@ -64,12 +75,12 @@ search-term-triage-engine/
 │
 ├── .github/
 │   └── workflows/
-│       └── ci.yml               # Automated CI test runner (executes all 66 unit tests)
+│       └── ci.yml               # Automated CI test runner (executes all 76 unit tests)
 │
 ├── app.py                       # Cloud Web UI entry point & orchestrator (Streamlit Cloud compatible)
 ├── run_cli.py                   # High-performance batch CLI pipeline for enterprise runs
 ├── generate_dataset.py          # Synthetic search-term report generator
-├── requirements.txt             # Minimal production dependencies (wheel-only, 0 compiler issues)
+├── requirements.txt             # Pure binary-wheel dependencies (Python 3.10-3.14 compatible)
 ├── .python-version              # Python 3.11 runtime specification
 ├── run_app.bat                  # 1-click Windows batch launcher
 ├── run_app.ps1                  # 1-click PowerShell launcher
@@ -139,9 +150,21 @@ The application includes an integrated **Conversational AI Search Copilot** trai
 
 ---
 
-## 📊 5. Verification & Benchmark on Production Dataset (25k Search Terms)
+## 📊 5. ML Model Benchmark & Verification on Production Dataset (25k Search Terms)
 
-Evaluated against the 25,000-row Kestrel Business Funding production report (`search_terms_report.csv`) in **1.28 seconds**:
+Evaluated against the 25,000-row Kestrel Business Funding production report (`production_search_terms_25k.csv`) using a strict **70% Train (17,500) / 15% Validation (3,750) / 15% Unseen Test (3,750)** split prior to any feature scaler, one-hot encoder, or TF-IDF SVD fitting:
+
+### Multi-Model Leaderboard (Held-Out Test Fold: 3,750 Queries)
+| Model Family | Test Accuracy | Macro F1 | ROC-AUC (OvR) | Role |
+| :--- | :---: | :---: | :---: | :--- |
+| **⭐ HistGradientBoosting** | **98.80%** | **0.9858** | **0.9991** | Selected Champion Classifier |
+| **RandomForest** | **97.17%** | **0.9685** | **0.9962** | Bagged Tree Ensemble |
+| **MLPNeuralNet** | **95.84%** | **0.9408** | **0.9923** | Regularized Feedforward Neural Net |
+| **LogisticRegression** | **91.49%** | **0.9017** | **0.9835** | Regularized Linear Baseline |
+
+* **Supervised NLP Intent Classifier (Model 1)**: 92.36% 5-Fold Cross-Validation Accuracy (0.8767 Macro F1) across 7 search intent classes.
+* **Latent Binomial CVR Predictor (Model 2)**: 0.7001 Validation ROC-AUC predicting expected CVR and Binomial Surprise Z-Scores to expose N=1 variance traps.
+* **IsolationForest Anomaly Detector (Model 3)**: Scores anomalous click/spend/CVR outliers across all 25,000 rows.
 
 | Metric | Production Benchmark Value | Description |
 | :--- | :---: | :--- |
@@ -156,19 +179,20 @@ Evaluated against the 25,000-row Kestrel Business Funding production report (`se
 
 ---
 
-## 🧪 6. Automated Unit Tests (66/66 Passing)
+## 🧪 6. Automated Unit Tests (76/76 Passing)
 
-All **66 unit tests** execute in **0.045 seconds**:
+All **76 unit tests** execute cleanly including full ML training, cross-validation, and active retraining verification:
 ```bash
 python -m unittest discover tests -v
 ```
 
 ### Test Suite Breakdown:
 1. **`tests/test_architecture.py` (3 tests)**: Verifies decoupled frontend/backend import boundaries, design system exports, and 100% backward compatibility.
-2. **`tests/test_triage.py` (11 tests)**: Wilson confidence intervals, small-sample guardrails, advertiser business policy enforcement, numerical boundary edge cases, output contract field validity.
-3. **`tests/test_copilot.py` (8 tests)**: Row audit lookups, natural language query searches, savings calculations, variance trap explanations, Kestrel boundaries, top winners.
-4. **`tests/test_copilot_30q.py` (38 tests)**: End-to-end verification of all 38 specialized PPC diagnostic queries, intent routing order, and mathematical grounding.
-5. **`tests/test_enhancements.py` (6 tests)**: Near-duplicate clustering, qualifier preservation, decision conflict detection, reviewer precedent memory, negative keyword suggestion scoring.
+2. **`tests/test_ml_pipeline.py` (10 tests)**: Verifies zero-drop missingness handling, strict train-before-fit preprocessing, NLP Intent classification, Latent CVR & IsolationForest anomaly detection, 4-model head-to-head benchmarking, probability simplex sums, and 8x-weighted active learning retraining.
+3. **`tests/test_triage.py` (11 tests)**: Wilson confidence intervals, small-sample guardrails, advertiser business policy enforcement, numerical boundary edge cases, output contract field validity.
+4. **`tests/test_copilot.py` (8 tests)**: Row audit lookups, natural language query searches, savings calculations, variance trap explanations, Kestrel boundaries, top winners.
+5. **`tests/test_copilot_30q.py` (38 tests)**: End-to-end verification of all 38 specialized PPC diagnostic queries, intent routing order, and mathematical grounding.
+6. **`tests/test_enhancements.py` (6 tests)**: Near-duplicate clustering, qualifier preservation, decision conflict detection, reviewer precedent memory, negative keyword suggestion scoring.
 
 ---
 
@@ -176,7 +200,7 @@ python -m unittest discover tests -v
 
 ### Prerequisites
 * Python 3.10 or 3.11
-* Dependencies: `streamlit`, `pandas`, `numpy`, `altair`, `pyarrow`
+* Dependencies: `streamlit`, `pandas`, `numpy`, `scipy`, `scikit-learn`, `joblib`, `altair`, `pyarrow`
 
 ```bash
 # Clone the repository

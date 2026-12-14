@@ -28,7 +28,7 @@ from backend import (
     generate_context_aware_negative_suggestions,
     ReviewerPrecedentMemory,
 )
-from frontend import inject_custom_css, render_evidence_card
+from frontend import inject_custom_css, render_evidence_card, render_ml_model_studio
 from run_cli import normalize_input_data
 
 # -------------------------------------------------------------
@@ -194,6 +194,7 @@ with st.sidebar:
     nav_options = [
         "📊 Campaign Intelligence",
         "⚠️ Human Review Queue",
+        "🧠 ML Model Studio",
         "🧩 Intent Clusters",
         "📋 All Decisions",
         "📥 Google Ads Exports",
@@ -318,6 +319,19 @@ with st.sidebar:
                 index=1,
                 help="Two-sided binomial confidence interval bound level."
             )
+
+        with st.expander("🤖 ML Model Configuration", expanded=True):
+            preferred_ml_model = st.selectbox(
+                "Active ML Classifier",
+                ["Auto Best", "HistGradientBoosting", "RandomForest", "LogisticRegression", "MLPNeuralNet"],
+                index=0,
+                help="Select auto-validated champion or inspect any individual ML model family."
+            )
+            apply_policy_guardrail = st.toggle(
+                "Policy & Variance Safety Guardrail",
+                value=True,
+                help="Keep enabled to enforce advertiser policy boundaries and N=1 small-sample protection over ML predictions. Disable to inspect raw unconstrained ML model predictions."
+            )
         
         st.html("""<div style="font-size: 0.74rem; color: #D1CBD5; line-height: 1.4; margin-top: 10px; padding: 8px 10px; background-color: #150C22; border: 1px solid rgba(160, 80, 200, 0.22); border-radius: 8px;">
     <strong style="color: #FFFFFF;">Policy Scope:</strong> <span style="color: #D5A2FF;">Commercial Lending</span><br>
@@ -387,13 +401,18 @@ if raw_df is None:
     if raw_df is None:
         st.stop()
 
-# Cached high-performance triage execution pipeline for instant web response
+# Cached high-performance ML triage execution pipeline for instant web response
 @st.cache_data(show_spinner=False)
 def run_triage_pipeline(
     raw_df: pd.DataFrame,
     target_cpa: float,
     min_clicks: int,
-    min_convs: int
+    min_convs: int,
+    confidence_level: float = 0.95,
+    preferred_model: str = "Auto Best",
+    apply_policy_guardrail: bool = True,
+    force_retrain: bool = False,
+    human_overrides_tuple: tuple = (),
 ):
     clean_df = normalize_input_data(raw_df)
 
@@ -403,38 +422,69 @@ def run_triage_pipeline(
         camp_cpa = round(r["cost"] / max(1.0, r["conversions"]), 2)
         campaign_target_cpas[camp_name] = camp_cpa
 
+    overrides_dict = {k: dict(v) for k, v in human_overrides_tuple} if human_overrides_tuple else None
+
     engine = TriageEngine(
         target_cpa=target_cpa,
         campaign_target_cpas=campaign_target_cpas,
         min_clicks_for_promotion=min_clicks,
-        min_conversions_for_promotion=min_convs
+        min_conversions_for_promotion=min_convs,
+        preferred_model=preferred_model,
+        apply_policy_guardrail=apply_policy_guardrail,
+        confidence_level=confidence_level,
     )
 
-    records = clean_df.to_dict(orient="records")
-    evaluated_records = []
-    for r in records:
-        eval_res = engine.evaluate_query(r)
-        merged = {**r, **eval_res}
-        evaluated_records.append(merged)
+    res_df = engine.evaluate_dataframe(
+        clean_df,
+        human_overrides=overrides_dict,
+        force_retrain=force_retrain,
+    )
+    evaluated_records = res_df.to_dict(orient="records")
 
     clusters_summary, records = cluster_search_queries(evaluated_records)
     results = records
     res_df = pd.DataFrame(results)
-    return clean_df, clusters_summary, results, res_df
+    ml_diagnostics = engine.ml_diagnostics or {}
+    return clean_df, clusters_summary, results, res_df, ml_diagnostics
 
-# Instant In-Memory Session Cache for Triage Execution (Bypasses 31MB pickle deserialization on view switches)
-pipeline_cache_key = (dataset_name, len(raw_df), target_cpa, min_clicks, min_convs)
+retrain_nonce = st.session_state.get("_ml_retrain_nonce", 0)
+
+pipeline_cache_key = (
+    dataset_name,
+    len(raw_df),
+    target_cpa,
+    min_clicks,
+    min_convs,
+    confidence_level,
+    preferred_ml_model,
+    apply_policy_guardrail,
+    retrain_nonce,
+)
 if (
     st.session_state.get("_active_pipeline_key") != pipeline_cache_key
     or "_active_clean_df" not in st.session_state
 ):
-    clean_df, clusters_summary, results, res_df = run_triage_pipeline(
-        raw_df, target_cpa, min_clicks, min_convs
-    )
+    with st.spinner("🤖 Running 4-Stage ML Inference & Explainability Pipeline..."):
+        frozen_overrides = tuple(
+            (k, tuple(sorted((sk, str(sv)) for sk, sv in v.items())))
+            for k, v in sorted(st.session_state.reviewer_actions.items())
+        ) if retrain_nonce > 0 else ()
+        clean_df, clusters_summary, results, res_df, ml_diagnostics = run_triage_pipeline(
+            raw_df,
+            target_cpa,
+            min_clicks,
+            min_convs,
+            confidence_level=confidence_level,
+            preferred_model=preferred_ml_model,
+            apply_policy_guardrail=apply_policy_guardrail,
+            force_retrain=(retrain_nonce > 0),
+            human_overrides_tuple=frozen_overrides,
+        )
     st.session_state._active_clean_df = clean_df
     st.session_state._active_clusters_summary = clusters_summary
     st.session_state._active_results = results
     st.session_state._active_res_df = res_df
+    st.session_state._active_ml_diagnostics = ml_diagnostics
     st.session_state._active_pipeline_key = pipeline_cache_key
     st.session_state.pop("_active_neg_key", None)
     st.session_state.pop("_active_export_key", None)
@@ -443,6 +493,7 @@ else:
     clusters_summary = st.session_state._active_clusters_summary
     results = st.session_state._active_results
     res_df = st.session_state._active_res_df
+    ml_diagnostics = st.session_state.get("_active_ml_diagnostics", {})
 
 # Apply active reviewer corrections from session memory with sub-millisecond overhead
 if st.session_state.reviewer_actions:
@@ -528,16 +579,16 @@ if current_view == "Campaign Intelligence":
     <!-- 2. Hero Center Content -->
     <div class="hero-body">
         <div class="hero-eyebrow">
-            EVIDENCE-FIRST SEARCH INTELLIGENCE PLATFORM
+            END-TO-END MACHINE LEARNING SEARCH INTELLIGENCE PLATFORM
         </div>
         
         <h1 class="hero-title">
             Audit Search Term Waste with<br>
-            <span class="hero-title-accent">Statistical Confidence.</span>
+            <span class="hero-title-accent">Calibrated ML Confidence.</span>
         </h1>
         
         <p class="hero-desc">
-            Transform 25,000+ unmanaged search terms into validated exact-match keywords, campaign exclusions, and auditable human-review queues with Wilson confidence bounds and empirical Bayes shrinkage.
+            Transform 25,000+ search terms using a 4-Stage ML Pipeline (NLP Semantic Classifier, Latent Binomial CVR Predictor, IsolationForest Anomaly Detector, and Gradient Boosted Decision Ensemble) with Wilson bounds and active learning.
         </p>
     </div>
 </div>"""
@@ -566,30 +617,35 @@ if current_view == "Campaign Intelligence":
 
     st.markdown("<div id='operational-dashboard' style='height: 20px;'></div>", unsafe_allow_html=True)
 
+    active_ml_badge = ml_diagnostics.get("active_model_name") or (str(res_df["ml_model_name"].iloc[0]) if "ml_model_name" in res_df.columns and not res_df.empty else "HistGradientBoosting")
+
     top_header_html = f"""<div class="top-header">
     <div>
         <h1 class="header-title">Campaign Intelligence Console</h1>
         <p class="header-subtitle">
-            Understand search-term performance, identify opportunities, and surface decisions that need human judgment.
+            Understand search-term performance, calibrated ML probabilities, and decisions flagged for human judgment.
         </p>
     </div>
-    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
         <span class="status-badge">✓ Validated ({total_queries:,} terms)</span>
+        <span style="background:rgba(128, 0, 255, 0.16); color:#D5A2FF; border:1px solid rgba(168, 85, 247, 0.4); padding:4px 10px; border-radius:20px; font-size:0.78rem; font-weight:700;">🤖 ML: {active_ml_badge}</span>
         <span style="font-size:0.82rem; color:#D1CBD5; font-weight:500;">Dataset: <strong style="color:#FFFFFF;">{dataset_name}</strong></span>
     </div>
 </div>"""
     st.markdown(top_header_html, unsafe_allow_html=True)
 
 else:
+    active_ml_badge = ml_diagnostics.get("active_model_name") or (str(res_df["ml_model_name"].iloc[0]) if "ml_model_name" in res_df.columns and not res_df.empty else "HistGradientBoosting")
     workspace_header_html = f"""<div class="top-header">
     <div>
         <h1 class="header-title">{current_view}</h1>
         <p class="header-subtitle">
-            TriageIQ Enterprise Campaign Optimization Suite · {current_view}
+            TriageIQ Enterprise ML Search Optimization Suite · {current_view}
         </p>
     </div>
-    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
         <span class="status-badge">✓ Validated ({total_queries:,} terms)</span>
+        <span style="background:rgba(128, 0, 255, 0.16); color:#D5A2FF; border:1px solid rgba(168, 85, 247, 0.4); padding:4px 10px; border-radius:20px; font-size:0.78rem; font-weight:700;">🤖 ML: {active_ml_badge}</span>
         <span style="font-size:0.82rem; color:#D1CBD5; font-weight:500;">Dataset: <strong style="color:#FFFFFF;">{dataset_name}</strong></span>
     </div>
 </div>"""
@@ -913,13 +969,20 @@ elif current_view == "Human Review Queue":
             st.metric("Learned Precedents", f"{learned_count:,} precedents in memory")
             
         if learned_count > 0:
-            with st.expander(f"📚 View Reviewer Learning Log ({learned_count} active precedents in session memory)", expanded=False):
-                prec_df = st.session_state.precedent_memory.export_to_dataframe()
-                st.dataframe(prec_df, hide_index=True, use_container_width=True)
-                if st.button("🗑️ Clear Precedent Memory", key="btn_clear_prec_mem"):
-                    st.session_state.precedent_memory.history.clear()
-                    st.toast("Precedent memory cleared.", icon="ℹ️")
+            col_ll1, col_ll2 = st.columns([3.5, 1.5])
+            with col_ll2:
+                if st.button("🔄 Retrain ML Models with Feedback", key="btn_rq_active_retrain", type="primary", use_container_width=True):
+                    st.session_state._ml_retrain_nonce = st.session_state.get("_ml_retrain_nonce", 0) + 1
+                    st.toast("Retraining all 4 ML classifiers with 8x-weighted human overrides...", icon="🧠")
                     st.rerun()
+            with col_ll1:
+                with st.expander(f"📚 View Reviewer Learning Log ({learned_count} active precedents in session memory)", expanded=False):
+                    prec_df = st.session_state.precedent_memory.export_to_dataframe()
+                    st.dataframe(prec_df, hide_index=True, use_container_width=True)
+                    if st.button("🗑️ Clear Precedent Memory", key="btn_clear_prec_mem"):
+                        st.session_state.precedent_memory.history.clear()
+                        st.toast("Precedent memory cleared.", icon="ℹ️")
+                        st.rerun()
         
         if len(rq_df) == 0:
             st.success("🎉 All flagged search terms have been reviewed or resolved!")
@@ -952,6 +1015,22 @@ elif current_view == "Human Review Queue":
             
             for rq_row in filtered_rq.head(25).to_dict(orient="records"):
                 render_evidence_card(rq_row, is_review_queue=True)
+
+
+# =============================================================
+# VIEW 2B: ML MODEL STUDIO & DIAGNOSTICS
+# =============================================================
+elif current_view == "ML Model Studio":
+    def _trigger_live_ml_retrain():
+        st.session_state._ml_retrain_nonce = st.session_state.get("_ml_retrain_nonce", 0) + 1
+        st.rerun()
+
+    render_ml_model_studio(
+        ml_diagnostics=ml_diagnostics,
+        res_df=res_df,
+        reviewer_actions_count=len(st.session_state.reviewer_actions),
+        on_retrain_callback=_trigger_live_ml_retrain,
+    )
 
 
 # =============================================================
@@ -1197,11 +1276,15 @@ elif current_view == "All Decisions":
         st.write(f"Displaying **{min(1000, len(filtered_audit)):,}** of **{len(filtered_audit):,}** search terms:")
         
         audit_cols = [
-            "row_id", "query_text", "decision", "confidence", "needs_review",
-            "reason", "supporting_evidence", "counterevidence", "next_action",
-            "campaign", "ad_group", "impressions", "clicks", "cost", "conversions", "raw_cvr", "ci_lower", "ci_upper", "cpa", "proposed_bid"
+            "row_id", "query_text", "decision", "ml_decision", "ml_model_name",
+            "ml_prob_promote", "ml_prob_block", "ml_prob_ignore", "ml_prob_review",
+            "ml_intent_label", "ml_expected_cvr", "ml_anomaly_score", "decision_source",
+            "confidence", "needs_review", "reason", "supporting_evidence", "counterevidence",
+            "next_action", "campaign", "ad_group", "impressions", "clicks", "cost",
+            "conversions", "raw_cvr", "ci_lower", "ci_upper", "cpa", "proposed_bid", "ml_top_drivers"
         ]
-        st.dataframe(filtered_audit[audit_cols].head(1000), hide_index=True, use_container_width=True)
+        avail_audit_cols = [c for c in audit_cols if c in filtered_audit.columns]
+        st.dataframe(filtered_audit[avail_audit_cols].head(1000), hide_index=True, use_container_width=True)
 
 
 # =============================================================
@@ -1585,26 +1668,29 @@ elif current_view == "AI Search Copilot":
                 if st.button("⚠️ Small Sample Trap", key="ded_p_noise", use_container_width=True):
                     dedicated_prompt = "Why is 1 conversion quarantined in review?"
             
-            p4, p5, p6 = st.columns(3)
+            p4, p5, p6, p7 = st.columns(4)
             with p4:
                 if st.button("🚀 Top Promoted", key="ded_p_prom", use_container_width=True):
                     dedicated_prompt = "Show me top promoted keywords"
             with p5:
+                if st.button("🧠 ML Models", key="ded_p_ml", use_container_width=True):
+                    dedicated_prompt = "Compare ML models and show feature importance"
+            with p6:
                 if st.button("🎯 Kestrel Policy", key="ded_p_policy", use_container_width=True):
                     dedicated_prompt = "Explain Kestrel advertiser policy and CPA ceiling"
-            with p6:
+            with p7:
                 if st.button("🗑️ Reset Chat", key="ded_p_clear", use_container_width=True):
                     st.session_state.chat_history = [
                         {
                             "role": "assistant",
-                            "content": "👋 Chat reset! Ask me about any query (e.g. *'Audit row #6'*), savings calculations, or Kestrel policies!"
+                            "content": "👋 Chat reset! Ask me about any query (e.g. *'Audit row #6'*), ML model comparisons, savings calculations, or Kestrel policies!"
                         }
                     ]
                     st.rerun()
 
             if dedicated_prompt:
                 st.session_state.chat_history.append({"role": "user", "content": dedicated_prompt})
-                ans = generate_copilot_response(dedicated_prompt, res_df, clean_df, target_cpa=target_cpa)
+                ans = generate_copilot_response(dedicated_prompt, res_df, clean_df, target_cpa=target_cpa, ml_diagnostics=ml_diagnostics)
                 st.session_state.chat_history.append({"role": "assistant", "content": ans})
                 st.rerun()
 
@@ -1616,10 +1702,10 @@ elif current_view == "AI Search Copilot":
                     with st.chat_message(msg["role"]):
                         st.markdown(msg["content"])
 
-            chat_in = st.chat_input("Ask about any query, row #, savings, or policy rule...", key="dedicated_chat_input")
+            chat_in = st.chat_input("Ask about any query, row #, ML model leaderboard, or policy rule...", key="dedicated_chat_input")
             if chat_in:
                 st.session_state.chat_history.append({"role": "user", "content": chat_in})
-                ans = generate_copilot_response(chat_in, res_df, clean_df, target_cpa=target_cpa)
+                ans = generate_copilot_response(chat_in, res_df, clean_df, target_cpa=target_cpa, ml_diagnostics=ml_diagnostics)
                 st.session_state.chat_history.append({"role": "assistant", "content": ans})
                 st.rerun()
 

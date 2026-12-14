@@ -18,7 +18,9 @@ It explicitly preserves critical business and commercial distinctions:
 
 import re
 from typing import List, Dict, Any, Tuple
-from collections import defaultdict
+from collections import defaultdict, Counter
+import numpy as np
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 # Common search stop words that don't differentiate commercial intent
 STOPWORDS = {
@@ -133,6 +135,27 @@ def cluster_search_queries(records: List[Dict[str, Any]]) -> Tuple[List[Dict[str
     # Sort keys for deterministic, stable cluster IDs across runs
     sorted_keys = sorted(canonical_map.keys())
     
+    # Precompute global TF-IDF matrix ONCE across multi-variant unique strings for ~100x speedup
+    multi_variant_strings: List[str] = []
+    cluster_unique_map: Dict[str, List[str]] = {}
+    for key in sorted_keys:
+        indices = canonical_map[key]
+        u_vars = list(dict.fromkeys((records[i].get("query_text") or records[i].get("search_term") or "").strip() for i in indices))
+        cluster_unique_map[key] = u_vars
+        if len(u_vars) >= 2:
+            multi_variant_strings.extend(u_vars)
+
+    tfidf_lookup: Dict[str, int] = {}
+    tfidf_matrix = None
+    if multi_variant_strings:
+        try:
+            dedup_multi = list(dict.fromkeys(multi_variant_strings))
+            vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 4), lowercase=True, max_features=2000)
+            tfidf_matrix = vec.fit_transform(dedup_multi)
+            tfidf_lookup = {s: idx for idx, s in enumerate(dedup_multi)}
+        except Exception:
+            tfidf_matrix = None
+
     for key in sorted_keys:
         indices = canonical_map[key]
         group_records = [records[i] for i in indices]
@@ -170,8 +193,27 @@ def cluster_search_queries(records: List[Dict[str, Any]]) -> Tuple[List[Dict[str
             conflict_type = "UNIFORM"
             conflict_explanation = f"Consensus: All {cluster_size} query variations unanimously assigned {unanimous_dec}."
             
-        # Intent category and explanation
+        # Intent category and explanation (aggregated with ML Semantic Intent label when present)
         intent_cat, intent_expl = infer_intent_category(key.split())
+        ml_intents = [r.get("ml_intent_label") for r in group_records if r.get("ml_intent_label")]
+        dominant_ml_intent = Counter(ml_intents).most_common(1)[0][0] if ml_intents else intent_cat
+
+        # Compute TF-IDF Semantic Cluster Cohesion using precomputed global sparse matrix
+        unique_variants = cluster_unique_map[key]
+        if len(unique_variants) >= 2 and tfidf_matrix is not None:
+            try:
+                v_idxs = [tfidf_lookup[v] for v in unique_variants if v in tfidf_lookup]
+                if len(v_idxs) >= 2:
+                    sub = tfidf_matrix[v_idxs]
+                    sim_mat = (sub @ sub.T).toarray()
+                    tri_upper = sim_mat[np.triu_indices(len(v_idxs), k=1)]
+                    cluster_cohesion = round(float(np.mean(tri_upper)) if len(tri_upper) > 0 else 1.0, 3)
+                else:
+                    cluster_cohesion = 1.0
+            except Exception:
+                cluster_cohesion = 1.0
+        else:
+            cluster_cohesion = 1.0
         
         # Build individual member details list
         member_queries = []
@@ -198,18 +240,21 @@ def cluster_search_queries(records: List[Dict[str, Any]]) -> Tuple[List[Dict[str
             records[i]["cluster_canonical_query"] = canonical_query
             records[i]["cluster_size"] = cluster_size
             records[i]["cluster_has_conflict"] = has_conflict
+            records[i]["cluster_cohesion"] = cluster_cohesion
             
         clusters_summary.append({
             "cluster_id": cluster_id,
             "canonical_query": canonical_query,
             "intent_key": key,
             "intent_category": intent_cat,
+            "ml_intent_label": dominant_ml_intent,
+            "cluster_cohesion": cluster_cohesion,
             "shared_intent_explanation": intent_expl,
             "has_conflict": has_conflict,
             "conflict_type": conflict_type,
             "conflict_explanation": conflict_explanation,
             "variant_count": cluster_size,
-            "variants": list(set(r.get("query_text") or r.get("search_term") or "" for r in group_records)),
+            "variants": unique_variants,
             "member_queries": member_queries,
             "record_indices": indices,
             "total_impressions": tot_impr,

@@ -15,7 +15,8 @@ def generate_copilot_response(
     user_query: str,
     res_df: pd.DataFrame,
     clean_df: pd.DataFrame,
-    target_cpa: float = 220.0
+    target_cpa: float = 220.0,
+    ml_diagnostics: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Generates a mathematically accurate, grounded response from the active
@@ -701,6 +702,59 @@ TriageIQ is customized with explicit business boundaries to protect Kestrel's sm
 - **Non-Buyers:** `templates`, `sample invoice`, `login`, `portal`, `wikipedia`, `pdf`
 
 These triggers are mapped to **Campaign-level Negative Phrase** and **Ad Group-level Negative Exact** keywords."""
+
+    # -------------------------------------------------------------
+    # 5B. MACHINE LEARNING SUITE & MODEL BENCHMARK DIAGNOSTICS
+    # -------------------------------------------------------------
+    if any(k in q for k in [
+        "compare ml", "ml model", "which model", "model leaderboard", "random forest",
+        "gradient boosting", "histgradientboosting", "mlp", "neural net",
+        "confusion matrix", "feature importance", "roc auc", "macro f1",
+        "active learning", "retrain"
+    ]):
+        diag = ml_diagnostics or {}
+        bench = diag.get("benchmark_results", [])
+        feat_imps = diag.get("feature_importances", [])
+        active_name = diag.get("active_model_name") or (
+            str(res_df["ml_model_name"].iloc[0]) if "ml_model_name" in res_df.columns and not res_df.empty else "HistGradientBoosting"
+        )
+        split_sum = diag.get("split_summary", {})
+        intent_acc = diag.get("intent_cv_accuracy", 0.0)
+        cvr_auc = diag.get("cvr_val_roc_auc")
+
+        leaderboard_md = ""
+        if bench:
+            leaderboard_md = "\n| Model Family | Accuracy | Macro F1 (95% CI) | ROC-AUC | Log-Loss |\n| :--- | :---: | :---: | :---: | :---: |\n"
+            for b in bench:
+                star = " ⭐" if b.get("is_selected") else ""
+                leaderboard_md += (
+                    f"| **{b['model_name']}{star}** | {b['accuracy']:.2%} | "
+                    f"{b['macro_f1']:.3f} [{b['f1_ci_low']:.3f}, {b['f1_ci_high']:.3f}] | "
+                    f"{b['roc_auc_ovr']:.4f} | {b['log_loss']:.4f} |\n"
+                )
+        else:
+            leaderboard_md = f"\n- **Active Decision Classifier:** `{active_name}` (with LogisticRegression, RandomForest, HistGradientBoosting & MLP Neural Net benchmarked on held-out 15% Test Split).\n"
+
+        fi_md = ""
+        if feat_imps:
+            top5 = feat_imps[:5]
+            fi_md = "\n#### 🔬 Top Predictive ML Features:\n" + "\n".join(
+                f"- **`{f['feature']}`** — Relative Importance: **{f['importance']:.1%}**" for f in top5
+            )
+
+        cvr_str = f"**{cvr_auc:.3f} Val ROC-AUC**" if cvr_auc is not None else "Calibrated"
+        train_n = split_sum.get("train_rows", "70%")
+        test_n = split_sum.get("test_rows", "15%")
+        return f"""### 🧠 TriageIQ End-to-End Machine Learning Suite
+
+TriageIQ runs a **4-Stage Machine Learning Pipeline** trained under strict Train/Val/Test split isolation (fit strictly on `{train_n}` training rows, evaluated on `{test_n}` held-out test rows):
+
+1. **Model 1 — NLP Semantic Intent Classifier:** Word + Char N-Gram TF-IDF + LogisticRegression (**{intent_acc:.1%}** 5-fold CV accuracy).
+2. **Model 2 — Latent Binomial CVR Predictor:** Click-weighted Logistic model predicting expected true conversion rate ({cvr_str}) & variance Surprise Z-score.
+3. **Model 3 — Anomaly & Bleeder Detector:** `IsolationForest` surfacing spend spikes & N=1 conversion traps.
+4. **Model 4 — Multi-Model Triage Classifier & Review-Risk Head:** Compares 4 distinct model families and activates **`{active_name}`**.
+{leaderboard_md}{fi_md}
+- **Online Active Learning:** Analyst overrides in the Review Queue receive **8x sample weight** and retrain the ML ensemble cleanly without data leakage."""
 
     # -------------------------------------------------------------
     # 7. GENERAL CONVERSATIONAL / FALLBACK RESPONSE

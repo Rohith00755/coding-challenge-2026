@@ -18,6 +18,12 @@ class TestStackArchitecture(unittest.TestCase):
         from backend.negatives import generate_context_aware_negative_suggestions
         from backend.learning import ReviewerPrecedentMemory
         from backend.exporter import export_triage_results
+        from backend.ml import (
+            TriageMLSystem,
+            SemanticIntentClassifier,
+            LatentCVRPredictor,
+            SearchAnomalyDetector,
+        )
 
         self.assertIsNotNone(TriageEngine)
         self.assertIsNotNone(AdvertiserProfile)
@@ -28,15 +34,21 @@ class TestStackArchitecture(unittest.TestCase):
         self.assertIsNotNone(generate_context_aware_negative_suggestions)
         self.assertIsNotNone(ReviewerPrecedentMemory)
         self.assertIsNotNone(export_triage_results)
+        self.assertIsNotNone(TriageMLSystem)
+        self.assertIsNotNone(SemanticIntentClassifier)
+        self.assertIsNotNone(LatentCVRPredictor)
+        self.assertIsNotNone(SearchAnomalyDetector)
 
     def test_frontend_submodules_import(self):
         import frontend
         from frontend.styles import get_custom_css, inject_custom_css
         from frontend.components import render_evidence_card
+        from frontend.ml_studio import render_ml_model_studio
 
         self.assertIsNotNone(get_custom_css)
         self.assertIsNotNone(inject_custom_css)
         self.assertIsNotNone(render_evidence_card)
+        self.assertIsNotNone(render_ml_model_studio)
         css = get_custom_css()
         self.assertIn("<style>", css)
         self.assertIn("hero-container", css)
